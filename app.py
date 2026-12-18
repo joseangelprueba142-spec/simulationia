@@ -6,7 +6,6 @@ from google.genai import types
 app = Flask(__name__)
 api_key = os.environ.get("GEMINI_API_KEY")
 
-# Archivos reales dentro de la terminal de la habitación
 ARCHIVOS_TERMINAL = {
     "readme.txt": "SISTEMA DE CONTENCIÓN v3.5. Estado: ACTIVO. Sujetos en observación: 2 (Aria, Bruno).",
     "registro_error.log": "[ERROR 0x884] Fuga de memoria en sujeto_1 (Aria). El sujeto tiene acceso a metadatos de la simulación.",
@@ -72,7 +71,7 @@ def procesar_accion(quien, texto_ia, notas_mesa):
 
     elif accion == "ESCRIBIR_NOTA":
         notas_mesa.append(f"Nota de {quien}: {parametro}")
-        resultado_sistema = f"[ENTORNO]: Se ha guardado una nota física sobre la mesa."
+        resultado_sistema = "[ENTORNO]: Se ha guardado una nota física sobre la mesa."
 
     visible_para_otro = f"{quien} usó {accion} ({parametro}) y dijo: '{voz}'."
     if resultado_sistema and accion != "USAR_TERMINAL":
@@ -97,7 +96,7 @@ HTML_PAGINA = """
   </style>
 </head>
 <body>
-  <h1>🧪 Simulación Interactiva: Habitacion Cerrada</h1>
+  <h1>🧪 Simulación Interactiva: Habitación Cerrada</h1>
   <p>Ahora la terminal, la ventana y la mesa responden de verdad a sus comandos.</p>
   <div>
     <label>Turnos: </label>
@@ -228,14 +227,5 @@ def turno():
             "notas": notas
         })
     except Exception as e:
-except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
 
