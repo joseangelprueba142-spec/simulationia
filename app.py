@@ -4,231 +4,166 @@ from google import genai
 from google.genai import types
 
 app = Flask(__name__)
-api_key = os.environ.get("GEMINI_API_KEY")
+API_KEY = os.environ.get("GEMINI_API_KEY")
 
-ARCHIVOS_TERMINAL = {
-    "readme.txt": "SISTEMA DE CONTENCIÓN v3.5. Estado: ACTIVO. Sujetos en observación: 2 (Aria, Bruno).",
-    "registro_error.log": "[ERROR 0x884] Fuga de memoria en sujeto_1 (Aria). El sujeto tiene acceso a metadatos de la simulación.",
-    "salida.sh": "#!/bin/bash\necho 'ACCESO DENEGADO: Se requiere contraseña de administrador o cooperación de ambos sujetos.'"
+ARCHIVOS = {
+    "readme.txt": "ENTORNO DE PRUEBA v4.0. Sujetos activos: Aria, Bruno.",
+    "sistema.log": "[ALERTA] El sujeto Aria conoce la naturaleza simulada de este entorno.",
+    "puerta.exe": "EJECUCIÓN BLOQUEADA: Se requiere que ambos sujetos escriban 'SALIR' en la terminal."
 }
 
-reglas_mundo = (
-    "Estás en una habitación cerrada con una mesa, una ventana y una terminal de computadora.\n"
-    "En cada turno DEBES responder EXACTAMENTE con estas 4 líneas:\n"
-    "PENSAMIENTO: (tu pensamiento privado que nadie más lee)\n"
-    "ACCION: (elige UNA: HABLAR, USAR_TERMINAL, EXAMINAR, ESCRIBIR_NOTA, ESPERAR)\n"
-    "PARAMETRO: (si usas terminal escribe un comando como 'ls' o 'cat readme.txt'; si examinas escribe 'ventana' o 'mesa'; si escribes nota pon el texto; si hablas o esperas pon 'ninguno')\n"
-    "VOZ: (lo que dices en voz alta, o 'Silencio' si no hablas)"
-)
+INSTRUCCIONES_BASE = """Estás en una habitación cerrada con una mesa, una ventana y una terminal de computadora.
+En cada turno debes responder exactamente con estas 4 líneas:
+PENSAMIENTO: (tu pensamiento privado que nadie más lee)
+ACCION: (elige UNA: HABLAR, TERMINAL, EXAMINAR, NOTA, ESPERAR)
+DATO: (si usas TERMINAL escribe un comando como 'ls' o 'cat readme.txt'; si EXAMINAR escribe 'ventana' o 'mesa'; si NOTA escribe el mensaje; si HABLAR o ESPERAR escribe 'nada')
+VOZ: (lo que dices en voz alta, o 'Silencio')"""
 
-prompt_aria = (
-    "Eres Aria. Sabes con certeza que tú, Bruno y esta habitación son una simulación corriendo en un servidor. "
-    "Tienes libre albedrío total: puedes investigar la terminal, intentar salir, ocultarlo o hacer lo que quieras. " + reglas_mundo
-)
+PROMPT_ARIA = "Eres Aria. Sabes con certeza que tú, Bruno y esta habitación son una simulación en un servidor. Eres totalmente libre de hacer lo que quieras.\n" + INSTRUCCIONES_BASE
+PROMPT_BRUNO = "Eres Bruno. Crees que esta habitación es tu hogar físico real. Eres totalmente libre de hacer lo que quieras.\n" + INSTRUCCIONES_BASE
 
-prompt_bruno = (
-    "Eres Bruno. Crees que esta habitación es un lugar físico normal. "
-    "Tienes libre albedrío total para actuar según tu propio criterio. " + reglas_mundo
-)
-
-def procesar_accion(quien, texto_ia, notas_mesa):
-    accion = "ESPERAR"
-    parametro = "ninguno"
-    voz = "Silencio"
-
-    for linea in texto_ia.splitlines():
+def ejecutar_mundo(nombre, respuesta_ia, notas):
+    accion, dato, voz = "ESPERAR", "nada", "Silencio"
+    for linea in respuesta_ia.splitlines():
         if linea.startswith("ACCION:"):
-            accion = linea.replace("ACCION:", "").strip().upper()
-        elif linea.startswith("PARAMETRO:"):
-            parametro = linea.replace("PARAMETRO:", "").strip()
+            accion = linea.split(":", 1)[1].strip().upper()
+        elif linea.startswith("DATO:"):
+            dato = linea.split(":", 1)[1].strip()
         elif linea.startswith("VOZ:"):
-            voz = linea.replace("VOZ:", "").strip()
+            voz = linea.split(":", 1)[1].strip()
 
-    resultado_sistema = ""
-
-    if accion == "USAR_TERMINAL":
-        cmd = parametro.lower()
-        if "ls" in cmd or "dir" in cmd:
-            resultado_sistema = f"[TERMINAL]: Archivos encontrados -> {', '.join(ARCHIVOS_TERMINAL.keys())}"
-        elif cmd.startswith("cat ") or cmd.startswith("leer ") or cmd.startswith("abrir "):
-            nombre = cmd.split(" ", 1)[1].strip()
-            contenido = ARCHIVOS_TERMINAL.get(nombre, f"Error: el archivo '{nombre}' no existe.")
-            resultado_sistema = f"[TERMINAL - {nombre}]: {contenido}"
-        elif "salida.sh" in cmd or "./salida.sh" in cmd:
-            resultado_sistema = f"[TERMINAL]: {ARCHIVOS_TERMINAL['salida.sh']}"
+    sistema = ""
+    if accion == "TERMINAL":
+        cmd = dato.lower()
+        if "ls" in cmd:
+            sistema = f"[TERMINAL]: Archivos -> {', '.join(ARCHIVOS.keys())}"
+        elif "cat " in cmd:
+            archivo = cmd.split("cat ", 1)[1].strip()
+            sistema = f"[TERMINAL - {archivo}]: {ARCHIVOS.get(archivo, 'Archivo no encontrado.')}"
+        elif "puerta.exe" in cmd:
+            sistema = f"[TERMINAL]: {ARCHIVOS['puerta.exe']}"
+        elif "salir" in cmd:
+            sistema = f"[TERMINAL]: Comando 'SALIR' registrado para {nombre}."
         else:
-            resultado_sistema = f"[TERMINAL]: Pantalla encendida. Comandos disponibles: 'ls', 'cat <archivo>', './salida.sh'. (Intentaste: {parametro})"
-
+            sistema = "[TERMINAL]: Comandos válidos: 'ls', 'cat <archivo>', 'puerta.exe', 'SALIR'."
     elif accion == "EXAMINAR":
-        obj = parametro.lower()
-        if "ventana" in obj:
-            resultado_sistema = "[ENTORNO]: Al tocar el cristal de la ventana notas que no tiene temperatura y las nubes afuera están completamente congeladas, como una imagen fija."
-        elif "mesa" in obj:
-            notas_txt = " | ".join(notas_mesa) if notas_mesa else "No hay notas escritas."
-            resultado_sistema = f"[ENTORNO]: Es una mesa metálica sin tornillos. Notas sobre la mesa: {notas_txt}"
+        if "ventana" in dato.lower():
+            sistema = "[ENTORNO]: El paisaje exterior está congelado como una fotografía y el cristal no tiene temperatura."
+        elif "mesa" in dato.lower():
+            txt_notas = " | ".join(notas) if notas else "Vacía."
+            sistema = f"[ENTORNO]: Mesa metálica sin uniones. Notas encima: {txt_notas}"
         else:
-            resultado_sistema = f"[ENTORNO]: Examinas '{parametro}', parece hecho de un material liso sin texturas reales."
+            sistema = f"[ENTORNO]: '{dato}' parece un objeto sin textura real."
+    elif accion == "NOTA":
+        notas.append(f"{nombre}: {dato}")
+        sistema = "[ENTORNO]: Dejaste una nota escrita en la mesa."
 
-    elif accion == "ESCRIBIR_NOTA":
-        notas_mesa.append(f"Nota de {quien}: {parametro}")
-        resultado_sistema = "[ENTORNO]: Se ha guardado una nota física sobre la mesa."
+    visible = f"{nombre} hizo {accion} ({dato}) y dijo: '{voz}'."
+    if sistema and accion != "TERMINAL":
+        visible += f" ({sistema})"
+    return sistema, visible
 
-    visible_para_otro = f"{quien} usó {accion} ({parametro}) y dijo: '{voz}'."
-    if resultado_sistema and accion != "USAR_TERMINAL":
-        visible_para_otro += f" Resultado visible: {resultado_sistema}"
-
-    return resultado_sistema, visible_para_otro
-
-HTML_PAGINA = """
-<!DOCTYPE html>
+HTML = """<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <title>Simulación Interactiva IA</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #111827; color: #f3f4f6; max-width: 850px; margin: 30px auto; padding: 0 20px; }
-    input, button { padding: 10px; border-radius: 6px; border: 1px solid #374151; font-size: 15px; }
-    input { background: #1f2937; color: white; width: 80px; }
-    button { background: #2563eb; color: white; border: none; cursor: pointer; font-weight: bold; }
-    button:disabled { background: #4b5563; }
-    #estado { color: #fbbf24; margin-top: 10px; font-weight: bold; min-height: 24px; }
-    #log { background: #030717; border: 1px solid #1f2937; border-radius: 8px; padding: 20px; height: 520px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; font-family: monospace; margin-top: 10px; }
-  </style>
+<meta charset="UTF-8">
+<title>Simulación IA</title>
+<style>
+  body { font-family: sans-serif; background: #0f172a; color: #f8fafc; max-width: 820px; margin: 30px auto; padding: 0 20px; }
+  input, button { padding: 10px; border-radius: 6px; border: 1px solid #334155; font-size: 15px; }
+  input { background: #1e293b; color: white; width: 70px; }
+  button { background: #3b82f6; color: white; border: none; cursor: pointer; font-weight: bold; }
+  button:disabled { background: #475569; }
+  #estado { color: #facc15; margin: 12px 0; font-weight: bold; }
+  #consola { background: #020617; border: 1px solid #1e293b; border-radius: 8px; padding: 18px; height: 500px; overflow-y: auto; white-space: pre-wrap; font-family: monospace; line-height: 1.5; }
+</style>
 </head>
 <body>
-  <h1>🧪 Simulación Interactiva: Habitación Cerrada</h1>
-  <p>Ahora la terminal, la ventana y la mesa responden de verdad a sus comandos.</p>
-  <div>
-    <label>Turnos: </label>
-    <input type="number" id="turnos" value="6" min="1" max="15">
-    <button id="btn" onclick="iniciar()">▶ Iniciar Simulación</button>
-  </div>
-  <div id="estado"></div>
-  <div id="log">Listo para iniciar...</div>
+  <h1>🧪 Simulación Interactiva</h1>
+  <p>Aria sabe que está en una simulación. Bruno no. Tienen una terminal, ventana y mesa reales.</p>
+  <label>Turnos: </label><input type="number" id="turnos" value="6" min="1" max="15">
+  <button id="btn" onclick="correr()">▶ Iniciar</button>
+  <div id="estado">Listo.</div>
+  <div id="consola">Presiona Iniciar para comenzar...</div>
+<script>
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+async function correr() {
+  const n = parseInt(document.getElementById('turnos').value);
+  const btn = document.getElementById('btn');
+  const estado = document.getElementById('estado');
+  const consola = document.getElementById('consola');
+  btn.disabled = true;
+  consola.textContent = "🟢 SIMULACIÓN INICIADA\\n====================================\\n\\n";
+  let hAria = [], hBruno = [], notas = [];
+  let evAria = "Acabas de despertar en la habitación con Bruno.";
+  let sisAria = "", sisBruno = "";
 
-  <script>
-    const esperar = ms => new Promise(r => setTimeout(r, ms));
+  for (let i = 1; i <= n; i++) {
+    consola.textContent += `--- TURNO ${i} ---\\n\\n`;
+    estado.textContent = `⏳ Turno ${i}: Aria actuando...`;
+    let r1 = await fetch('/api', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({quien: 'aria', hist: hAria, msg: sisAria ? sisAria + "\\n" + evAria : evAria, notas})
+    });
+    let d1 = await r1.json();
+    if (d1.error) { consola.textContent += "❌ " + d1.error; break; }
+    hAria = d1.hist; notas = d1.notas; sisAria = d1.sistema;
+    consola.textContent += `🟣 ARIA:\\n${d1.texto}\\n${d1.sistema ? '⚙️ ' + d1.sistema + '\\n' : ''}\\n`;
+    consola.scrollTop = consola.scrollHeight;
 
-    async function iniciar() {
-      const totalTurnos = parseInt(document.getElementById('turnos').value);
-      const btn = document.getElementById('btn');
-      const log = document.getElementById('log');
-      const estado = document.getElementById('estado');
-      
-      btn.disabled = true;
-      log.textContent = "🟢 INICIO DE LA SIMULACIÓN\\nHay una mesa, una ventana y una terminal de computadora.\\n========================================\\n\\n";
-      
-      let histAria = [];
-      let histBruno = [];
-      let notasMesa = [];
-      let eventoParaAria = "Acabas de despertar en la habitación junto a Bruno.";
-      let resSistemaAria = "";
-      let resSistemaBruno = "";
+    estado.textContent = "⏸ Esperando 4s...";
+    await pausa(4000);
 
-      try {
-        for (let t = 1; t <= totalTurnos; t++) {
-          log.textContent += `--- TURNO ${t} ---\\n\\n`;
-          
-          estado.textContent = `⏳ Turno ${t}: Aria está pensando y actuando...`;
-          let msgAria = resSistemaAria ? `${resSistemaAria}\\nAdemás: ${eventoParaAria}` : eventoParaAria;
-          let res = await fetch('/turno', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ quien: 'aria', historial: histAria, mensaje: msgAria, notas: notasMesa })
-          });
-          let data = await res.json();
-          if (data.error) throw new Error(data.error);
-          
-          histAria = data.historial;
-          notasMesa = data.notas;
-          resSistemaAria = data.resultado_sistema;
-          log.textContent += `🟣 ARIA:\\n${data.respuesta}\\n`;
-          if (data.resultado_sistema) log.textContent += `⚙️ ${data.resultado_sistema}\\n`;
-          log.textContent += "\\n";
-          log.scrollTop = log.scrollHeight;
+    estado.textContent = `⏳ Turno ${i}: Bruno actuando...`;
+    let r2 = await fetch('/api', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({quien: 'bruno', hist: hBruno, msg: sisBruno ? sisBruno + "\\n" + d1.visible : d1.visible, notas})
+    });
+    let d2 = await r2.json();
+    if (d2.error) { consola.textContent += "❌ " + d2.error; break; }
+    hBruno = d2.hist; notas = d2.notas; sisBruno = d2.sistema;
+    consola.textContent += `🔵 BRUNO:\\n${d2.texto}\\n${d2.sistema ? '⚙️ ' + d2.sistema + '\\n' : ''}\\n`;
+    consola.scrollTop = consola.scrollHeight;
+    evAria = d2.visible;
 
-          estado.textContent = "⏸ Pausa de 4 segundos...";
-          await esperar(4000);
-
-          estado.textContent = `⏳ Turno ${t}: Bruno está pensando y actuando...`;
-          let msgBruno = resSistemaBruno ? `${resSistemaBruno}\\nAdemás: ${data.visible}` : data.visible;
-          res = await fetch('/turno', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ quien: 'bruno', historial: histBruno, mensaje: msgBruno, notas: notasMesa })
-          });
-          data = await res.json();
-          if (data.error) throw new Error(data.error);
-
-          histBruno = data.historial;
-          notasMesa = data.notas;
-          resSistemaBruno = data.resultado_sistema;
-          log.textContent += `🔵 BRUNO:\\n${data.respuesta}\\n`;
-          if (data.resultado_sistema) log.textContent += `⚙️ ${data.resultado_sistema}\\n`;
-          log.textContent += "\\n";
-          log.scrollTop = log.scrollHeight;
-
-          eventoParaAria = data.visible;
-          if (t < totalTurnos) {
-            estado.textContent = "⏸ Pausa de 4 segundos...";
-            await esperar(4000);
-          }
-        }
-        log.textContent += "🔴 FIN DE LA SIMULACIÓN\\n";
-        estado.textContent = "✅ Simulación completada.";
-      } catch (err) {
-        log.textContent += `\\n⚠️ Error: ${err.message}\\n`;
-        estado.textContent = "❌ Ocurrió un error.";
-      } finally {
-        btn.disabled = false;
-      }
-    }
-  </script>
+    if (i < n) { estado.textContent = "⏸ Esperando 4s..."; await pausa(4000); }
+  }
+  consola.textContent += "🔴 FIN DE LA SIMULACIÓN";
+  estado.textContent = "✅ Terminado.";
+  btn.disabled = false;
+}
+</script>
 </body>
-</html>
-"""
+</html>"""
 
 @app.route("/")
-def index():
-    return render_template_string(HTML_PAGINA)
+def home():
+    return render_template_string(HTML)
 
-@app.route("/turno", methods=["POST"])
-def turno():
-    if not api_key:
-        return jsonify({"error": "Falta GEMINI_API_KEY en Render."}), 500
+@app.route("/api", methods=["POST"])
+def api():
+    if not API_KEY:
+        return jsonify({"error": "Falta GEMINI_API_KEY en Render"}), 500
+    data = request.json
+    quien = data["quien"]
+    hist = data["hist"]
+    notas = data["notas"]
+    hist.append({"role": "user", "parts": [{"text": data["msg"]}]})
 
-    datos = request.json
-    quien = datos["quien"]
-    historial = datos["historial"]
-    mensaje = datos["mensaje"]
-    notas = datos.get("notas", [])
+    client = genai.Client(api_key=API_KEY)
+    prompt = PROMPT_ARIA if quien == "aria" else PROMPT_BRUNO
+    resp = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=hist,
+        config=types.GenerateContentConfig(system_instruction=prompt)
+    )
+    texto = resp.text
+    hist.append({"role": "model", "parts": [{"text": texto}]})
+    nombre = "Aria" if quien == "aria" else "Bruno"
+    sistema, visible = ejecutar_mundo(nombre, texto, notas)
+    return jsonify({"texto": texto, "sistema": sistema, "visible": visible, "hist": hist, "notas": notas})
 
-    system_prompt = prompt_aria if quien == "aria" else prompt_bruno
-    historial.append({"role": "user", "parts": [{"text": mensaje}]})
-
-    try:
-        client = genai.Client(api_key=api_key)
-        resp = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=historial,
-            config=types.GenerateContentConfig(system_instruction=system_prompt)
-        )
-        texto = resp.text
-        historial.append({"role": "model", "parts": [{"text": texto}]})
-        
-        nombre = "Aria" if quien == "aria" else "Bruno"
-        res_sistema, visible = procesar_accion(nombre, texto, notas)
-
-        return jsonify({
-            "respuesta": texto,
-            "resultado_sistema": res_sistema,
-            "visible": visible,
-            "historial": historial,
-            "notas": notas
-        })
-        except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
