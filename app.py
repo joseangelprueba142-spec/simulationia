@@ -4,7 +4,7 @@ import gradio as gr
 from google import genai
 from google.genai import types
 
-# Tomamos la clave de forma segura desde la configuración del servidor
+# Tomamos la clave AQ. de forma segura desde Render
 api_key = os.environ.get("GEMINI_API_KEY")
 client = genai.Client(api_key=api_key)
 
@@ -22,7 +22,7 @@ prompt_aria = (
 )
 
 prompt_bruno = (
-    "Eres Bruno. Este es tu hogar real y normal. "
+    "Eres Bruno. Este es es tu hogar real y normal. "
     "Actúa según tu propio criterio. " + reglas_mundo
 )
 
@@ -33,7 +33,7 @@ def filtrar_pensamiento(texto):
 
 def correr_simulacion(turnos):
     if not api_key:
-        yield "⚠️ Error: Falta configurar la GEMINI_API_KEY en Settings -> Variables and secrets."
+        yield "⚠️ Error: Falta configurar la GEMINI_API_KEY en Environment Variables de Render."
         return
 
     chat_aria = client.chats.create(
@@ -82,4 +82,4 @@ with gr.Blocks(title="Experimento de Simulación") as demo:
     
     boton.click(fn=correr_simulacion, inputs=turnos_input, outputs=salida)
 
-demo.launch()
+demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 10000)))
